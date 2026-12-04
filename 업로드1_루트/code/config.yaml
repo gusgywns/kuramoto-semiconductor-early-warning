@@ -1,0 +1,142 @@
+# =====================================================================
+#  사전 고정 분석 설정 (pre-registered configuration)
+#  고정일: 2026-11-18  — 주가·사건·지수 결과를 보기 전에 작성함.
+#  이 파일의 SHA-256 해시는 results/config_freeze.txt 에 기록된다.
+#  이후 변경이 생기면 아래 'changelog' 에 사유와 함께 남기고 보고서에 밝힌다.
+# =====================================================================
+
+meta:
+  title_ko: "큰 B2B 구조의 사업을 가지는 산업분야에서의 Kuramoto order parameter 기반 랠리 붕괴 예측 지수 제안"
+  author: "현효준 (응용수학과)"
+  frozen_on: "2026-11-18"
+  random_seed: 20261118
+  changelog:
+    - "2026-11-18: 형식 수정만 — 티커 ON을 YAML이 불리언으로 읽어 따옴표 처리 (주가 다운로드 전, 내용 변경 없음)"
+    - "2026-11-18: 데이터 가용성 — QRVO는 2026-10 Skyworks 합병·상장폐지 후 yfinance·Nasdaq API에 과거 주가가 없음(2026-10-02 하루만 존재). missing_price: exclude 규칙에 따라 전 기간 제외되어 r은 실제로 30개 종목으로 계산됨. G 목록 자체는 바꾸지 않음. 보고서 한계(생존 편향)에 명시."
+    - "2026-11-18: a_ij 처리 규칙 확정(결합 추정 실행 전, code/04_build_aij.py 머리말 R1~R7) — 10-Q는 고객 실명이 있을 때만 갱신; 합계·부문 비율 제외(ICHR FY2022~는 주석의 고객별 매출 금액/총매출로 계산); 숫자 없는 실명 10% 이상 고객은 하한 0.10(QCOM→AAPL 규칙 일반화, QCOM의 'Apple 위탁생산업체'도 AAPL로); AEIS 익명은 큰 순서로 AMAT·LRCX; LRCX 익명 MU 배정은 실명이 없는 10-K에서 가장 작은 비율; 그 밖의 익명 제외. E(t) 실제 노드: AAPL, ASML(ICHR FY2023), NVDA(FORM 2026Q1 10-Q). QCOM→AAPL 민감도 0.20/0.30은 하한 적용 행에만."
+    - "2026-11-18 (결과 확인 후, 저자 결정): 보고서의 중심 지수를 사전 지정 비교 지표 var_r_60으로 변경. 계산 방법·경보·사건 정의는 그대로. 사전 판정 규칙상 메인 지수 r은 가설 미지지(p_pre=0.78, p_post=0.33)였고, var_r_60도 p_pre=0.084로 0.05 미달임을 보고서에 함께 밝힌다."
+    - "2026-11-18 (결과 확인 후, 저자 결정): 분산 창을 10/20/30/40/60거래일로 비교(code/09_explore_var_window.py)한 뒤 보고서 지수를 var_r_30으로 정함. 위상·r·경보 규칙·사건 정의·대조군은 그대로. 보고서 결론에 '창 길이는 비교 후 정했다'고 명시. 결과: results/var30_study.json."
+    - "2026-11-18: 코드 검토 반영(설정 의미 변경 없음) — 경보 적중 판정은 창 전체가 판정 가능할 때만, 경보 최소 이력은 기준 기간 전체(125/500 강건성 포함), 보조 지표 '사건 전 60일'에서 사건 당일 제외."
+
+# ---------------------------------------------------------------------
+data:
+  source: yfinance            # 수정종가 (auto_adjust=True)
+  price_start: "2016-01-01"   # 2016년은 필터 안정화(워밍업)용
+  price_end_inclusive: "2026-11-17"
+  analysis_start: "2017-01-01"
+  calendar: "^SOX"            # ^SOX 거래일을 기준 달력으로 사용
+  # 분석 대상 10개사 S
+  S: [ICHR, UCTT, AEIS, FORM, AMKR, AMAT, LRCX, MU, INTC, QCOM]
+  # r 계산용 반도체 그룹 G (고정, 31개)
+  G: [ICHR, UCTT, AEIS, FORM, AMKR, AMAT, LRCX, MU, INTC, QCOM,
+      NVDA, AVGO, AMD, KLAC, ADI, TXN, MRVL, NXPI, MCHP, "ON", MPWR,
+      SWKS, QRVO, TER, ENTG, MKSI, CRUS, SLAB, POWI, LSCC, ASML]
+  crash_index: "^SOX"
+  # E(t): 연도별로 S의 10% 이상 고객으로 '실명' 공시된 나스닥 상장사 중 S 밖의 회사.
+  #       a_ij 표(data/aij_raw.csv)에서 자동으로 결정되며, 외생 입력으로만 쓴다.
+  E_rule: "named, >=10% of revenue, Nasdaq-listed, not in S"
+  not_used: ["Nasdaq-100 비교", "시장 평균장(market mean field)"]
+
+# ---------------------------------------------------------------------
+phase:
+  returns: log                       # r_t = ln P_t - ln P_{t-1}
+  missing_price: exclude             # 가격이 없는 날은 그 종목을 r 계산에서 제외(보간 안 함)
+  bands_days:                        # 통과 주기(거래일)
+    main: [5, 20]
+    aux:  [20, 60]
+  filter: {type: butterworth, order: 2}   # 대역통과 설계 차수 2 (sos 형식)
+  zero_phase:                        # 그림 전용(미래 정보 사용) — 선행 판단에 쓰지 않음
+    method: "sosfiltfilt + scipy.signal.hilbert (전체 구간)"
+  causal:                            # 선행 판단·결합 추정용: t 시점까지의 데이터만 사용
+    method: "ecHT (endpoint-corrected Hilbert transform, Schreglmann et al. 2021)"
+    window: 250                      # t에서 끝나는 직전 250개 수익률로 매일 다시 계산
+    detail: "창 안에서 FFT로 해석신호를 만든 뒤 인과(단방향) Butterworth 대역통과를 해석신호에 적용, 창 마지막 표본의 각도를 θ_i(t)로 사용"
+  warmup_valid_returns: 250          # 유효 수익률이 250개 쌓이기 전에는 그 종목 제외 (ICHR은 2016-12 상장)
+
+# ---------------------------------------------------------------------
+index:
+  main: "r"                          # r(t) e^{iψ(t)} = (1/N_t) Σ_{j∈G_t} e^{iθ_j(t)}
+  compare: "var_r_60"                # 최근 60거래일(t 포함) r의 분산 — 임계 감속 조기경보
+  var_window: 60
+
+alarm:
+  rule: "지수(t) > 직전 1년(t-252..t-1) 지수 분포의 90백분위수"
+  lookback_days: 252
+  quantile: 0.90
+  min_history: 252
+
+# ---------------------------------------------------------------------
+events:
+  series: "^SOX"
+  rally_rise: 0.30                   # 직전 저점 대비 +30% 이상이면 랠리
+  crash_drop: 0.15                   # 랠리 고점 대비 -15% 이상이면 붕괴
+  event_date: "peak"                 # 사건일 = 랠리 고점
+  algorithm: >
+    상태기계: (1) '랠리 탐색' 상태에서 기준점 이후 최저가(저점)를 갱신하다가 가격/저점 >= 1.30 이면
+    '랠리' 상태로 전환. (2) '랠리' 상태에서 최고가(고점)를 갱신하다가 가격/고점 <= 0.85 이면
+    고점 날짜를 사건일로 기록하고, 고점 이후 구간에서 다시 (1)을 시작한다.
+    SOX는 2016-01-01부터 사용하되 사건일(고점)은 analysis_start 이후만 채택.
+  confirm_date: "가격이 처음 고점의 85% 이하로 내려간 날(붕괴 확인일)도 함께 기록"
+
+event_study:
+  window: [-60, 60]                  # 사건일 기준 거래일
+  pre_window:  [-20, -1]             # 선행(예측) 판단 구간
+  post_window: [0, 20]               # 동시/사후(탐지) 판단 구간
+  rally_window: [-60, -41]           # '랠리 중 낮다' 확인용
+  random_draws: 5000                 # 무작위 날짜 묶음(사건 수와 같은 개수) 반복 횟수
+  random_eligible: "±60 창이 r 유효 구간 안에 완전히 들어오는 모든 거래일"
+  p_value: "단측: 무작위 묶음 통계량 >= 관측값 비율 (rally_window는 <= 비율)"
+  alarm_hit_windows: {lead: [-60, -1], concurrent: [0, 20]}
+  # 제목 결정 규칙 (메인 지수 r, 메인 대역, 인과 위상에만 적용)
+  decision:
+    lead:       "p_pre  < 0.05  -> '예측' 유지"
+    concurrent: "p_pre >= 0.05 이고 p_post < 0.05 -> 제목의 '예측'을 '탐지'로 변경"
+    null:       "둘 다 >= 0.05 -> 가설 미지지로 그대로 보고, 제목은 저자와 협의"
+  alpha: 0.05
+  secondary: ["var_r_60", "aux band", "zero-phase(그림 전용)"]   # 제목 결정에 쓰지 않음
+
+# ---------------------------------------------------------------------
+coupling:
+  equation: >
+    Δθ_i(t) = ω_i + K_I r_I,-i(t) sin(ψ_I,-i(t) − θ_i(t))
+              + K_S Σ_{j∈S} a_ij(t) sin(θ_j(t) − θ_i(t))
+              + K_E Σ_{j∈E(t)} a_ij(t) sin(θ_j(t) − θ_i(t)) + ε_i(t)
+  dtheta: "wrap(θ_i(t+1) − θ_i(t)) to (−π, π], 하루 단위"
+  phases: "causal (main band); E(t) 노드 위상도 같은 방식으로 계산"
+  mean_field: "G에서 i 자신을 제외한 업계 평균장 r_I,-i e^{iψ_I,-i}"
+  estimation: "i∈S 10개 식을 쌓은 pooled OLS, ω_i는 종목별 상수항(해석하지 않음), K_I,K_S,K_E 공통"
+  E_nodes: "외생 입력 — E 노드의 식은 추정하지 않음"
+  refit: "분기 첫 거래일마다, 그 전 window 거래일로 피팅 (2018Q1 ~ 2026Q4)"
+  window: 250
+  window_robust: [63, 125, 500]
+  bootstrap: {type: "moving block (날짜 블록, 10개 종목 함께)", block: 20, reps: 500, ci: 0.95}
+  placebo:
+    shuffle: {reps: 500, how: "각 i의 고객 가중치 벡터를 S∪E(t)\\{i} 노드 사이에서 무작위 재배치"}
+    reverse: "a_ij 대신 a_ji (S 내부만; E 노드는 공급자가 아니므로 K_E 항 0)"
+  residual_variance: "E(t) 포함 전후 RSS 감소율 (전체, AMKR·QCOM 식 별도)"
+  K_E_interpretation: "사실상 AMKR·QCOM→AAPL 연결뿐이므로 사례 분석으로만 해석"
+
+aij:
+  definition: "a_ij = 공급사 i의 매출 중 고객 j에서 온 비율 (공시된 %를 소수로)"
+  sources: "SEC EDGAR 10-K (분기보고서에 고객 비율이 있으면 10-Q도)"
+  collect_filed_between: ["2016-01-01", "2026-11-17"]   # 2017~2025 회계연도 + 분석 구간 전체를 덮도록
+  apply_from: "filing_date (제출일부터 다음 공시 전까지)"
+  exclude: "나스닥 밖 고객(실명·익명 모두) — K_b 항 없음"
+  anonymous_assignment_main: {AEIS: [AMAT, LRCX], LRCX: [MU]}
+  anonymous_sensitivity:
+    - "AEIS 익명 두 곳의 배정을 서로 맞바꿈 (AMAT↔LRCX)"
+    - "LRCX 익명 한 곳 → INTC"
+    - "익명 배정 전부 제거(0)"
+  qcom_aapl: {main: 0.10, sensitivity: [0.20, 0.30], note: "정확한 비율 미공시 → 하한 0.10"}
+  lapse_main: "10% 미만으로 공시가 끊긴 해는 0"
+  lapse_alt: "직전 값을 1년(252거래일) 더 유지"
+
+# ---------------------------------------------------------------------
+robustness:
+  checks:
+    - "보조 대역 20~60일"
+    - "창 125/500일 (경보 기준 기간과 결합 추정 창 모두)"
+    - "공시 끊김 처리 (0 vs 1년 유지)"
+    - "익명 배정 3가지"
+    - "QCOM→AAPL 비율 0.10/0.20/0.30"
+  rule: "결론이 바뀌면 바뀐 그대로 보고한다"
